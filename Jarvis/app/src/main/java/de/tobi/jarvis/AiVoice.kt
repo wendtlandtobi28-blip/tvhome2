@@ -93,8 +93,8 @@ class AiVoice(context: Context, private val store: Store) {
                     return@withContext pcm to rate
                 }
                 code == 429 -> {
-                    val notFree = resp.contains("limit: 0") || resp.contains("billing", true)
-                    val hours = if (notFree) 72 else if (resp.contains("PerDay", true) || resp.contains("per day", true)) 6 else 0
+                    val notFree = Regex("limit:\\s*0\\b").containsMatchIn(resp)
+                    val hours = if (notFree) 72 else if (resp.contains("PerDay", true)) 6 else 0
                     store.blockModel("tts", System.currentTimeMillis() + if (hours > 0) hours * 3_600_000L else 60_000L)
                     problem = if (notFree) "Die KI-Stimme ist bei Google gerade nicht kostenlos, deshalb spricht die Tablet-Stimme."
                     else "Das kostenlose Tageskontingent der KI-Stimme ist aufgebraucht. Bis es sich erneuert, spricht die Tablet-Stimme."

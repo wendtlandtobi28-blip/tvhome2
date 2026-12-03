@@ -57,6 +57,15 @@ class Store(context: Context) {
         get() = prefs.getString("chosen_model", "") ?: ""
         set(v) = prefs.edit().putString("chosen_model", v).apply()
 
+    init {
+        // Einmalig alle Modell-Sperren löschen: ältere Versionen haben Modelle fälschlich für drei Tage gesperrt
+        if (!prefs.getBoolean("blocks_reset_v18", false)) {
+            val e = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("block_") }.forEach { e.remove(it) }
+            e.putString("gemini_model", "").putBoolean("blocks_reset_v18", true).apply()
+        }
+    }
+
     /** Bis wann ein Gemini-Modell übersprungen wird (z. B. weil es nicht kostenlos ist). */
     fun modelBlockedUntil(model: String): Long = prefs.getLong("block_$model", 0L)
     fun blockModel(model: String, until: Long) = prefs.edit().putLong("block_$model", until).apply()

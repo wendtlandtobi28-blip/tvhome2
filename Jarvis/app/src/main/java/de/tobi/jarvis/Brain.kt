@@ -33,6 +33,9 @@ class BadKey : Exception()
 /** Wird geworfen, wenn das kostenlose Gemini-Kontingent für heute aufgebraucht ist. */
 class FreeLimitReached : Exception()
 
+/** Google ist gerade überlastet (Fehler 500/503). */
+class Overloaded : Exception()
+
 /**
  * Das Gehirn von Lucia. Standard ist Google Gemini im kostenlosen Tarif.
  * Ist dort das Tageslimit erreicht und ein Claude-Schlüssel hinterlegt, springt Claude Haiku ein
@@ -61,6 +64,9 @@ class Brain(private val store: Store, private val tools: Tools) {
         if (store.geminiKey.isBlank()) return claude.ask(history, question, conversationId) ?: CLAUDE_NO_CREDIT
         return try {
             gemini.ask(history, question, conversationId)
+        } catch (e: Overloaded) {
+            (if (store.apiKey.isNotBlank()) claude.ask(history, question, conversationId, quietAboutCredit = true) else null)
+                ?: "Tobi, Google ist gerade überlastet. Fragen Sie mich bitte in einem Moment noch einmal."
         } catch (e: FreeLimitReached) {
             // Claude nur als stille Reserve: hat das Claude-Konto kein Guthaben, wird nicht ständig ans Aufladen erinnert
             (if (store.apiKey.isNotBlank()) claude.ask(history, question, conversationId, quietAboutCredit = true) else null)
@@ -176,6 +182,8 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
             "Verzeihung, Tobi, das hat zu lange gedauert. Fragen Sie mich bitte noch einmal."
         } catch (e: FreeLimitReached) {
             throw e
+        } catch (e: Overloaded) {
+            throw e
         } catch (e: TooSlow) {
             "Verzeihung, Tobi, Google antwortet gerade sehr langsam. Fragen Sie mich bitte gleich noch einmal."
         } catch (e: java.net.SocketTimeoutException) {
@@ -219,6 +227,7 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
         val all = candidates()
         val usable = all.filter { store.modelBlockedUntil(it) < now }.ifEmpty { all.take(2) }
         var limitHit = false
+        var overloaded = false
         var lastError = "kein Modell verfügbar"
         for (model in usable) {
             if (deadline - System.currentTimeMillis() < 2500) break
@@ -240,9 +249,11 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
                         // Jedes Modell hat sein eigenes Kontingent: sperren und das nächste probieren
                         val msg = text.lowercase()
                         val pause = when {
-                            // Modell gehört nicht zum Gratis-Tarif (Kontingent 0): drei Tage überspringen
-                            msg.contains("limit: 0") || msg.contains("billing") || msg.contains("paid") -> 3 * 24 * 3600_000L
-                            msg.contains("perday") || msg.contains("per day") || msg.contains("daily") -> 6 * 3600_000L
+                            // Modell gehört nicht zum Gratis-Tarif (Kontingent 0): drei Tage überspringen.
+                            // Achtung: Googles normale Limit-Meldung enthält immer "plan and billing details",
+                            // das allein heißt also NICHT, dass das Modell kostenpflichtig ist.
+                            Regex("limit:\\s*0\\b").containsMatchIn(msg) -> 3 * 24 * 3600_000L
+                            msg.contains("perday") -> 6 * 3600_000L
                             else -> 60_000L
                         }
                         store.blockModel(model, System.currentTimeMillis() + pause)
@@ -254,11 +265,19 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
                     }
                     code == 400 && text.contains("API key", true) -> throw BadKey()
                     code == 401 || code == 403 -> throw BadKey()
+                    code >= 500 -> {
+                        // Google überlastet: dieses Modell kurz auslassen und sofort das nächste probieren
+                        overloaded = true
+                        lastError = "Google ist überlastet (Fehler $code bei $model)"
+                        store.blockModel(model, System.currentTimeMillis() + 2 * 60_000L)
+                        if (store.geminiModel == model) store.geminiModel = ""
+                    }
                     else -> lastError = "Fehler $code bei $model: " + Regex("\"message\":\\s*\"([^\"]{0,140})").find(text)?.groupValues?.get(1).orEmpty()
                 }
                 break
             }
         }
+        if (overloaded) throw Overloaded()
         if (limitHit) throw FreeLimitReached()
         throw IllegalStateException(lastError)
     }
@@ -279,6 +298,8 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
         } catch (e: FreeLimitReached) {
             "✗ Google meldet bei allen Gratis-Modellen ein Limit. Bitte in ein paar Minuten erneut testen. " +
                 "Wenn es dauerhaft so bleibt: Auf aistudio.google.com/apikey prüfen, ob beim Schlüssel „Free“ steht und keine Abrechnung aktiv ist."
+        } catch (e: Overloaded) {
+            "✗ Google ist gerade überlastet (Fehler 503). Das liegt nicht an Ihnen oder am Schlüssel. Bitte in ein paar Minuten erneut testen."
         } catch (e: TooSlow) {
             "✗ Google antwortet gerade nicht rechtzeitig. Bitte später erneut testen."
         } catch (e: java.io.IOException) {
@@ -331,7 +352,7 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
                 }
             } catch (e: Exception) { emptyList() }
             // Bewährtes älteres Gratis-Modell immer an erster Stelle
-            val all = (listOf("gemini-2.5-flash") + found + listOf("gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest")).distinct()
+            val all = (listOf("gemini-2.5-flash", "gemini-2.5-flash-lite") + found + listOf("gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest")).distinct()
             all.also { if (found.isNotEmpty()) cachedList = it }
         }
         // Vom Nutzer fest gewähltes Modell hat Vorrang, danach das ältere, bewährte Gratis-Modell
