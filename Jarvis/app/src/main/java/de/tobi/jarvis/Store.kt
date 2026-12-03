@@ -99,10 +99,10 @@ class Store(context: Context) {
         get() = prefs.getString("tts_model", "") ?: ""
         set(v) = prefs.edit().putString("tts_model", v).apply()
 
-    /** Wie der Name "Lucia" ausgesprochen wird: "Luzia" (deutsch) oder "Lutschia" (italienisch). */
+    /** Wie der Name "Lucia" ausgesprochen wird: "Lucia" (ganz normal, Standard), "Luzia" oder "Lutschia". */
     var namePronunciation: String
-        get() = prefs.getString("name_say", "Luzia") ?: "Luzia"
-        set(v) = prefs.edit().putString("name_say", v).apply()
+        get() = prefs.getString("name_say2", "Lucia") ?: "Lucia"
+        set(v) = prefs.edit().putString("name_say2", v).apply()
 
     var askedCalendar: Boolean
         get() = prefs.getBoolean("asked_calendar", false)

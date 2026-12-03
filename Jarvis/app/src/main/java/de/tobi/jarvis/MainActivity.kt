@@ -659,8 +659,9 @@ class MainActivity : ComponentActivity() {
             }
             if (aiNote.isNotBlank()) Text(aiNote, color = PinkSoft, fontSize = 14.sp)
             Text("Aussprache von „Lucia“", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            VoiceRow("Lu-zi-a (deutsch)", say == "Luzia") { say = "Luzia"; store.namePronunciation = "Luzia"; probe() }
-            VoiceRow("Lu-tschi-a (italienisch)", say == "Lutschia") { say = "Lutschia"; store.namePronunciation = "Lutschia"; probe() }
+            VoiceRow("Ganz normal „Lucia“ (empfohlen)", say == "Lucia") { say = "Lucia"; store.namePronunciation = "Lucia"; probe() }
+            VoiceRow("Wie „Luzia“", say == "Luzia") { say = "Luzia"; store.namePronunciation = "Luzia"; probe() }
+            VoiceRow("Italienisch „Lutschia“", say == "Lutschia") { say = "Lutschia"; store.namePronunciation = "Lutschia"; probe() }
             Text("Tablet-Stimme (Ersatz)", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Die Online-Stimmen klingen am natürlichsten. Fehlen Stimmen, installieren Sie in den Android-Einstellungen unter " +
