@@ -77,7 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val GREETING = "Ja, Sir, wie kann ich Ihnen heute weiterhelfen?"
+private const val GREETING = "Moin, jetzt los hier. Wie kann ich Ihnen heute helfen, Tobi?"
 private val Muted = Color(0xFFB892AA)
 private val Fg = Color(0xFFF6E9F2)
 
