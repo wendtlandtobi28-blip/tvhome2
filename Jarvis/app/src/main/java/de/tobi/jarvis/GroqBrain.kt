@@ -46,7 +46,7 @@ class GroqBrain(private val store: Store, private val tools: Tools) {
         history.takeLast(10).forEach { t ->
             messages.put(JSONObject().put("role", if (t.role == "user") "user" else "assistant").put("content", t.text))
         }
-        messages.put(JSONObject().put("role", "user").put("content", question))
+        messages.put(JSONObject().put("role", "user").put("content", withDate(question)))
         val toolList = JSONArray()
         val decl = tools.geminiDeclarations(listOf(internetSearch))
         for (i in 0 until decl.length()) toolList.put(JSONObject().put("type", "function").put("function", decl.getJSONObject(i)))
@@ -96,7 +96,7 @@ class GroqBrain(private val store: Store, private val tools: Tools) {
                     val body = JSONObject()
                         .put("model", model)
                         .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content",
-                            "Suche kurz im Internet und nenne auf Deutsch in höchstens drei Sätzen die wichtigsten Fakten: $query")))
+                            "Heute ist ${todayText()}. Suche kurz im Internet nach dem aktuellsten Stand und nenne auf Deutsch in höchstens drei Sätzen die wichtigsten Fakten: $query")))
                         .put("max_completion_tokens", 400)
                     val (code, text) = request("chat/completions", body.toString())
                     if (code == 200) {

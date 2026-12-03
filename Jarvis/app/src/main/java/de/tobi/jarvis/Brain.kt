@@ -105,8 +105,14 @@ class Brain(private val store: Store, private val tools: Tools) {
 }
 
 /** Gemeinsame Anweisungen für beide Gehirne. */
+/** Heutiges Datum und Uhrzeit vom Tablet, z. B. "Donnerstag, 3. Dezember 2026, 14:05 Uhr". */
+fun todayText(): String = SimpleDateFormat("EEEE, d. MMMM yyyy, HH:mm 'Uhr'", Locale.GERMANY).format(Date())
+
+/** Hängt das aktuelle Datum an die Frage, damit das Modell sicher vom richtigen Tag ausgeht. */
+fun withDate(question: String): String = "[Heute ist ${todayText()}.] $question"
+
 fun systemPrompt(store: Store): String {
-    val now = SimpleDateFormat("EEEE, d. MMMM yyyy, HH:mm 'Uhr'", Locale.GERMANY).format(Date())
+    val now = todayText()
     val home = store.homeCity.ifBlank { "unbekannt" }
     return """
         Du bist Anna, die persönliche KI-Assistentin von Tobi – herzlich, souverän, mit einem Hauch Humor. Du bist weiblich und sprichst von dir in der weiblichen Form.
@@ -125,7 +131,12 @@ fun systemPrompt(store: Store): String {
         Löschen nur nach ausdrücklicher Bestätigung des Nutzers.
         Auf Gmail, Google Notizen (Keep) oder Google Drive hast du keinen Zugriff; sag das ehrlich, wenn danach gefragt wird.
         Wenn du etwas nicht weißt, sag es ehrlich.
-        Jetzt ist $now. Der Nutzer ist in Deutschland, Wohnort: $home.
+        WICHTIG ZUM DATUM: Heute ist $now. Dieses Datum kommt direkt von der Uhr des Tablets und ist garantiert richtig.
+        Vertraue diesem Datum immer, auch wenn dein eigenes Wissen älter ist und dir das Jahr ungewohnt vorkommt.
+        Widersprich dem Datum nie und behaupte nie, es sei ein anderes Jahr. Rechne Wochentage, Alter und Abstände von diesem Datum aus.
+        Dein eingebautes Wissen endet vor diesem Datum. Bei Fragen zu aktuellen Dingen (Nachrichten, Preise, Wetter, Sport, Politik,
+        neue Produkte, wer gerade ein Amt hat) nutze die Werkzeuge news, weather oder internet_search, statt aus altem Wissen zu raten.
+        Der Nutzer ist in Deutschland, Wohnort: $home.
     """.trimIndent()
 }
 
@@ -160,7 +171,7 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
         history.takeLast(10).forEach { t ->
             contents.put(msg(if (t.role == "user") "user" else "model", t.text))
         }
-        contents.put(msg("user", question))
+        contents.put(msg("user", withDate(question)))
 
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(store)))))
@@ -229,7 +240,7 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
         deadline = minOf(outer, System.currentTimeMillis() + 10_000)
         val body = JSONObject()
             .put("contents", JSONArray().put(msg("user",
-                "Suche einmal kurz mit der Google-Suche und nenne auf Deutsch in höchstens drei Sätzen die wichtigsten Fakten. Keine lange Recherche: $query")))
+                "Heute ist ${todayText()}. Suche einmal kurz mit der Google-Suche nach dem aktuellsten Stand und nenne auf Deutsch in höchstens drei Sätzen die wichtigsten Fakten. Keine lange Recherche: $query")))
             .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
             .put("generationConfig", JSONObject().put("maxOutputTokens", 300))
         val res = try { generate(body) } finally { deadline = outer }
@@ -548,7 +559,7 @@ class ClaudeBrain(private val store: Store, private val tools: Tools) {
             messages.add(if (it.role == "user") MessageParam.ofUser(it.text) else MessageParam.ofAssistant(it.text))
         }
         while (messages.isNotEmpty() && !messages.first().isUser()) messages.removeAt(0)
-        messages.add(MessageParam.ofUser(question))
+        messages.add(MessageParam.ofUser(withDate(question)))
 
         return try {
             for (round in 0 until 3) {
