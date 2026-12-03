@@ -24,6 +24,12 @@ fun cleanClaudeKey(raw: String): String {
     return if (t.startsWith("sk-") && t.none { it.isWhitespace() }) t else ""
 }
 
+/** Dasselbe für den kostenlosen Groq-Schlüssel (beginnt mit "gsk_"). */
+fun cleanGroqKey(raw: String): String {
+    Regex("gsk_[0-9A-Za-z]{20,}").find(raw)?.let { return it.value }
+    return ""
+}
+
 data class Note(val id: Long, val text: String, val time: Long)
 
 data class Conversation(val id: Long, val started: Long, val turns: MutableList<Turn>)
@@ -41,6 +47,11 @@ class Store(context: Context) {
     var geminiKey: String
         get() = cleanGeminiKey(prefs.getString("gemini_key", "") ?: "")
         set(v) = prefs.edit().putString("gemini_key", cleanGeminiKey(v)).apply()
+
+    /** Kostenloser Schlüssel von Groq (console.groq.com) als zweites, sehr schnelles Gehirn. */
+    var groqKey: String
+        get() = cleanGroqKey(prefs.getString("groq_key", "") ?: "")
+        set(v) = prefs.edit().putString("groq_key", cleanGroqKey(v)).apply()
 
     /** "gemini" (kostenlos) oder "claude" (Guthaben nötig). */
     var provider: String
@@ -86,7 +97,7 @@ class Store(context: Context) {
         set(v) = prefs.edit().putString("home_city", v.trim()).apply()
 
     /** Hat Anna überhaupt einen Schlüssel, mit dem er denken kann? */
-    val hasAnyKey: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank()
+    val hasAnyKey: Boolean get() = geminiKey.isNotBlank() || groqKey.isNotBlank() || apiKey.isNotBlank()
 
     /** Name der gewählten Stimme; leer = automatisch die natürlichste. */
     var voice: String

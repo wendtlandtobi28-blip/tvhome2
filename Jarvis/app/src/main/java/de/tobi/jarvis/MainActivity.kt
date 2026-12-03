@@ -404,12 +404,14 @@ class MainActivity : ComponentActivity() {
     private fun SetupScreen() {
         var gKey by remember { mutableStateOf(store.geminiKey) }
         var cKey by remember { mutableStateOf(store.apiKey) }
+        var qKey by remember { mutableStateOf(store.groqKey) }
         var city by remember { mutableStateOf(store.homeCity) }
         val canLeave = store.hasAnyKey
         BackHandler(enabled = canLeave) { backToMain() }
         val gClean = cleanGeminiKey(gKey)
         val cClean = cleanClaudeKey(cKey)
-        val ok = gClean.isNotEmpty() || cClean.isNotEmpty()
+        val qClean = cleanGroqKey(qKey)
+        val ok = gClean.isNotEmpty() || qClean.isNotEmpty() || cClean.isNotEmpty()
         var testResult by remember { mutableStateOf("") }
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()),
@@ -420,7 +422,7 @@ class MainActivity : ComponentActivity() {
             Text(if (canLeave) "Einstellungen" else "Einrichtung", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
 
             Text(
-                "Ich denke kostenlos mit Google Gemini. Claude ist nur eine freiwillige Reserve.",
+                "Ich denke kostenlos mit Groq und Google Gemini. Hängt einer, springt sofort der andere ein. Claude ist nur eine freiwillige Reserve.",
                 color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 620.dp)
             )
 
@@ -432,6 +434,16 @@ class MainActivity : ComponentActivity() {
                     gKey.isBlank() -> null
                     gClean.isNotEmpty() -> "✓ Schlüssel erkannt: ${gClean.take(8)}…"
                     else -> "✗ Darin ist kein gültiger Schlüssel. Bitte nur den Schlüssel kopieren, nicht den Beispielcode."
+                }
+            )
+            KeyField(
+                "Groq-Schlüssel (kostenlos, sehr schnell)", qKey, { qKey = it },
+                "Kostenlos auf console.groq.com: mit Google-Konto anmelden, links „API Keys“, dann „Create API Key“ tippen, " +
+                    "einen Namen eingeben (z. B. Anna), den Schlüssel kopieren (beginnt mit „gsk_“) und hier einfügen. Keine Kreditkarte nötig.",
+                when {
+                    qKey.isBlank() -> null
+                    qClean.isNotEmpty() -> "✓ Schlüssel erkannt: ${qClean.take(8)}…"
+                    else -> "✗ Darin ist kein gültiger Groq-Schlüssel (beginnt mit „gsk_“)."
                 }
             )
             KeyField(
@@ -454,17 +466,18 @@ class MainActivity : ComponentActivity() {
             )
             Button(
                 onClick = {
-                    store.provider = "gemini"; store.geminiKey = gKey; store.apiKey = cKey; store.homeCity = city
+                    store.provider = "gemini"; store.geminiKey = gKey; store.groqKey = qKey; store.apiKey = cKey; store.homeCity = city
                     backToMain()
                 },
                 enabled = ok,
                 colors = ButtonDefaults.buttonColors(containerColor = Pink, contentColor = Bg)
             ) { Text("Speichern und starten") }
             if (gClean.isNotEmpty() && canLeave) ModelSettings()
-            if (gClean.isNotEmpty()) {
+            if (gClean.isNotEmpty() || qClean.isNotEmpty()) {
                 Button(
                     onClick = {
                         store.geminiKey = gKey
+                        store.groqKey = qKey
                         testResult = "Teste die Verbindung zu Google …"
                         lifecycleScope.launch {
                             val t0 = System.currentTimeMillis()

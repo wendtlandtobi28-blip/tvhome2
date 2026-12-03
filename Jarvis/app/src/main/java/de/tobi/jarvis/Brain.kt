@@ -44,6 +44,7 @@ class Overloaded : Exception()
 class Brain(private val store: Store, private val tools: Tools) {
     private val gemini = GeminiBrain(store, tools)
     private val claude = ClaudeBrain(store, tools)
+    private val groq = GroqBrain(store, tools)
 
     /** Bereitet Gemini schon beim App-Start vor, damit die erste Frage schneller geht. */
     fun warmUp() {
@@ -54,16 +55,40 @@ class Brain(private val store: Store, private val tools: Tools) {
 
     /** Prüft die Verbindung und sagt in Worten, was los ist (für den Test-Knopf in den Einstellungen). */
     fun test(): String {
-        if (store.geminiKey.isBlank()) return "Kein Gemini-Schlüssel eingetragen."
-        return gemini.test()
+        val lines = mutableListOf<String>()
+        if (store.groqKey.isNotBlank()) lines += groq.test()
+        if (store.geminiKey.isNotBlank()) lines += gemini.test()
+        return lines.joinToString("\n").ifBlank { "Kein Schlüssel eingetragen." }
     }
 
     fun ask(history: List<Turn>, question: String, conversationId: Long): String {
         if (!store.hasAnyKey) return "Tobi, mir fehlt noch ein Schlüssel. Bitte tragen Sie ihn in den Einstellungen ein."
         // Kostenlos geht vor: Ist ein Gemini-Schlüssel da, wird immer zuerst Gemini benutzt
+        val start = System.currentTimeMillis()
+        // 1. Groq (kostenlos, sehr schnell). Klappt es nicht, übernimmt sofort Gemini.
+        if (store.groqKey.isNotBlank()) {
+            val budget = if (store.geminiKey.isNotBlank()) 11_000L else 24_000L
+            try {
+                return groq.ask(history, question, conversationId, budget)
+            } catch (e: Exception) {
+                if (store.geminiKey.isBlank()) {
+                    if (store.apiKey.isNotBlank()) claude.ask(history, question, conversationId, quietAboutCredit = true)?.let { return it }
+                    return when (e) {
+                        is BadKey -> "Tobi, Groq akzeptiert den Schlüssel nicht. Bitte prüfen Sie ihn in den Einstellungen."
+                        is FreeLimitReached -> "Tobi, das kostenlose Kontingent ist gerade erschöpft. In ein paar Minuten bin ich wieder für Sie da."
+                        is Overloaded -> "Tobi, der Dienst ist gerade überlastet. Fragen Sie mich bitte in einem Moment noch einmal."
+                        is TooSlow, is java.net.SocketTimeoutException -> "Verzeihung, Tobi, das hat zu lange gedauert. Fragen Sie mich bitte noch einmal."
+                        is java.io.IOException -> "Tobi, ich erreiche das Internet gerade nicht. Bitte prüfen Sie die WLAN-Verbindung."
+                        else -> "Verzeihung, Tobi, da ist etwas schiefgelaufen. Fragen Sie mich bitte noch einmal."
+                    }
+                }
+            }
+        }
         if (store.geminiKey.isBlank()) return claude.ask(history, question, conversationId) ?: CLAUDE_NO_CREDIT
+        // 2. Gemini mit der restlichen Zeit
+        val geminiBudget = maxOf(9_000L, 25_000L - (System.currentTimeMillis() - start)).coerceAtMost(22_000L)
         return try {
-            gemini.ask(history, question, conversationId)
+            gemini.ask(history, question, conversationId, geminiBudget)
         } catch (e: Overloaded) {
             (if (store.apiKey.isNotBlank()) claude.ask(history, question, conversationId, quietAboutCredit = true) else null)
                 ?: "Tobi, Google ist gerade überlastet. Fragen Sie mich bitte in einem Moment noch einmal."
@@ -128,8 +153,8 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
         candidates()
     }
 
-    fun ask(history: List<Turn>, question: String, conversationId: Long): String {
-        deadline = System.currentTimeMillis() + 22_000
+    fun ask(history: List<Turn>, question: String, conversationId: Long, budgetMs: Long = 22_000L): String {
+        deadline = System.currentTimeMillis() + budgetMs
         searchesLeft = 1
         val contents = JSONArray()
         history.takeLast(10).forEach { t ->
