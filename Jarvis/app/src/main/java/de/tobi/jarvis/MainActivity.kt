@@ -625,30 +625,60 @@ class MainActivity : ComponentActivity() {
         var chosen by remember { mutableStateOf(store.voice) }
         var rate by remember { mutableFloatStateOf(store.speechRate) }
         LaunchedEffect(Unit) { options = mouth.options() }
-        val sample = "Guten Tag, Tobi. So klinge ich mit dieser Stimme. Wie kann ich Ihnen heute weiterhelfen?"
+        val sample = "Guten Tag, Tobi, hier ist Lucia. So klinge ich mit dieser Stimme. Wie kann ich Ihnen heute weiterhelfen?"
+        var aiOn by remember { mutableStateOf(store.aiVoiceOn) }
+        var aiName by remember { mutableStateOf(store.aiVoiceName) }
+        var say by remember { mutableStateOf(store.namePronunciation) }
+        var aiNote by remember { mutableStateOf("") }
+        fun probe() = lifecycleScope.launch { mouth.stop(); mouth.say(sample); aiNote = mouth.ai.problem }
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Stimme", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Die KI-Stimme von Google klingt wie ein echter Mensch und ist kostenlos (mit Tageslimit). " +
+                    "Ist das Limit erreicht oder kein Internet da, spricht Lucia automatisch mit der Tablet-Stimme weiter.",
+                color = Muted, fontSize = 14.sp
+            )
+            VoiceRow("KI-Stimme (sehr menschlich, empfohlen)", aiOn) {
+                aiOn = true; store.aiVoiceOn = true; probe()
+            }
+            VoiceRow("Nur Tablet-Stimme", !aiOn) {
+                aiOn = false; store.aiVoiceOn = false; probe()
+            }
+            if (aiOn) {
+                Text("Weibliche KI-Stimmen", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                AiVoice.VOICES.forEach { v ->
+                    VoiceRow("${v.name} · ${v.label}", aiName == v.name) {
+                        aiName = v.name; store.aiVoiceName = v.name; probe()
+                    }
+                }
+                if (store.geminiKey.isBlank()) Text("Für die KI-Stimme wird der Gemini-Schlüssel gebraucht.", color = Muted, fontSize = 14.sp)
+            }
+            if (aiNote.isNotBlank()) Text(aiNote, color = PinkSoft, fontSize = 14.sp)
+            Text("Aussprache von „Lucia“", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            VoiceRow("Lu-zi-a (deutsch)", say == "Luzia") { say = "Luzia"; store.namePronunciation = "Luzia"; probe() }
+            VoiceRow("Lu-tschi-a (italienisch)", say == "Lutschia") { say = "Lutschia"; store.namePronunciation = "Lutschia"; probe() }
+            Text("Tablet-Stimme (Ersatz)", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Die Online-Stimmen klingen am natürlichsten. Fehlen Stimmen, installieren Sie in den Android-Einstellungen unter " +
                     "„Sprachausgabe“ die Google-Sprachausgabe und dort die deutschen Sprachdaten.",
                 color = Muted, fontSize = 14.sp
             )
             val auto = chosen.isBlank()
-            VoiceRow("Automatisch (natürlichste Stimme)", auto) {
+            VoiceRow("Automatisch (natürlichste weibliche Stimme)", auto) {
                 chosen = ""; store.voice = ""
-                lifecycleScope.launch { mouth.say(sample) }
+                lifecycleScope.launch { mouth.stop(); mouth.say(sample, tabletOnly = true) }
             }
             options.forEach { o ->
                 VoiceRow(o.label, chosen == o.name) {
                     chosen = o.name; store.voice = o.name
-                    lifecycleScope.launch { mouth.say(sample) }
+                    lifecycleScope.launch { mouth.stop(); mouth.say(sample, tabletOnly = true) }
                 }
             }
             if (options.isEmpty()) Text("Keine deutschen Stimmen gefunden.", color = Muted, fontSize = 14.sp)
             Text("Sprechtempo: ${"%.0f".format(rate * 100)} %", color = Muted, fontSize = 14.sp)
             Slider(
                 value = rate, onValueChange = { rate = it }, valueRange = 0.8f..1.25f,
-                onValueChangeFinished = { store.speechRate = rate; lifecycleScope.launch { mouth.say(sample) } },
+                onValueChangeFinished = { store.speechRate = rate; lifecycleScope.launch { mouth.stop(); mouth.say(sample, tabletOnly = true) } },
                 colors = SliderDefaults.colors(thumbColor = Pink, activeTrackColor = Pink)
             )
         }

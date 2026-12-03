@@ -75,8 +75,34 @@ class Store(context: Context) {
 
     /** Name der gewählten Stimme; leer = automatisch die natürlichste. */
     var voice: String
-        get() = prefs.getString("voice", "") ?: ""
+        get() {
+            // Einmalig zurücksetzen, damit ab Lucia automatisch eine weibliche Stimme gewählt wird
+            if (!prefs.getBoolean("voice_reset_lucia", false)) {
+                prefs.edit().putString("voice", "").putBoolean("voice_reset_lucia", true).apply()
+            }
+            return prefs.getString("voice", "") ?: ""
+        }
         set(v) = prefs.edit().putString("voice", v).apply()
+
+    /** Sehr menschliche KI-Stimme von Google benutzen (kostenlos mit Tageslimit). */
+    var aiVoiceOn: Boolean
+        get() = prefs.getBoolean("ai_voice_on", true)
+        set(v) = prefs.edit().putBoolean("ai_voice_on", v).apply()
+
+    /** Gewählte weibliche KI-Stimme. */
+    var aiVoiceName: String
+        get() = prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat"
+        set(v) = prefs.edit().putString("ai_voice_name", v).apply()
+
+    /** Zuletzt funktionierendes Sprach-Modell von Google. */
+    var ttsModel: String
+        get() = prefs.getString("tts_model", "") ?: ""
+        set(v) = prefs.edit().putString("tts_model", v).apply()
+
+    /** Wie der Name "Lucia" ausgesprochen wird: "Luzia" (deutsch) oder "Lutschia" (italienisch). */
+    var namePronunciation: String
+        get() = prefs.getString("name_say", "Luzia") ?: "Luzia"
+        set(v) = prefs.edit().putString("name_say", v).apply()
 
     var askedCalendar: Boolean
         get() = prefs.getBoolean("asked_calendar", false)

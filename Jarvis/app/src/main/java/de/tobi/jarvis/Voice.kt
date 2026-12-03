@@ -8,7 +8,13 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
 import java.util.UUID
@@ -92,6 +98,18 @@ class Ears(private val context: Context) {
 /** Eine Stimme, wie sie in den Einstellungen angezeigt wird. */
 data class VoiceOption(val name: String, val label: String, val quality: Int, val online: Boolean)
 
+/** Bekannte weibliche (+1) und männliche (-1) deutsche Stimmen; 0 = unbekannt. */
+fun voiceGender(name: String): Int {
+    val n = name.lowercase()
+    return when {
+        n.contains("female") || Regex("(^|[-_#])f0\\d").containsMatchIn(n) -> 1
+        n.contains("male") || Regex("(^|[-_#])m0\\d").containsMatchIn(n) -> -1
+        Regex("x-(dea|deb|nfh)").containsMatchIn(n) -> 1
+        Regex("x-(deg|dec)").containsMatchIn(n) -> -1
+        else -> 0
+    }
+}
+
 /**
  * Sprachausgabe über die Vorlesestimme des Tablets. Bevorzugt die Google-Sprachausgabe und
  * wählt die natürlichste deutsche Stimme, die installiert ist (die Online-Stimmen klingen am besten).
@@ -100,6 +118,8 @@ class Mouth(context: Context, private val store: Store) {
     private val ready = CompletableDeferred<Boolean>()
     private val pending = mutableMapOf<String, CompletableDeferred<Unit>>()
     private val app = context.applicationContext
+    val ai = AiVoice(app, store)
+    @Volatile private var track: AudioTrack? = null
 
     private val tts: TextToSpeech = run {
         val google = "com.google.android.tts"
@@ -136,12 +156,13 @@ class Mouth(context: Context, private val store: Store) {
             .sortedWith(compareByDescending<android.speech.tts.Voice> { score(it) }.thenBy { it.name })
             .mapIndexed { i, v ->
                 val kind = if (v.isNetworkConnectionRequired) "Online, sehr natürlich" else "Offline"
-                VoiceOption(v.name, "Stimme ${i + 1} · $kind · ${v.locale.displayCountry}", v.quality, v.isNetworkConnectionRequired)
+                val g = when (voiceGender(v.name)) { 1 -> " · weiblich"; -1 -> " · männlich"; else -> "" }
+                VoiceOption(v.name, "Stimme ${i + 1}$g · $kind · ${v.locale.displayCountry}", v.quality, v.isNetworkConnectionRequired)
             }
     }
 
     private fun score(v: android.speech.tts.Voice): Int =
-        v.quality + (if (v.isNetworkConnectionRequired) 150 else 0) + (if (v.locale.country == "DE") 20 else 0) -
+        voiceGender(v.name) * 300 + v.quality + (if (v.isNetworkConnectionRequired) 150 else 0) + (if (v.locale.country == "DE") 20 else 0) -
             (if (v.features.contains("legacySetLanguageVoice")) 50 else 0)
 
     private fun applyVoice() {
@@ -154,17 +175,25 @@ class Mouth(context: Context, private val store: Store) {
     }
 
     /** Spricht [text] und kehrt zurück, wenn fertig gesprochen oder abgebrochen wurde. */
-    suspend fun say(text: String) {
+    suspend fun say(text: String, tabletOnly: Boolean = false) {
         if (!ready.await()) return
-        stopped = false
+        val my = gen
         applyVoice()
         val clean = text
             .replace(Regex("[*_#`>|]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (clean.isEmpty()) return
+        // Den eigenen Namen richtig aussprechen
+        val spoken = clean.replace(Regex("\\bLucia(s?)\\b")) { store.namePronunciation + it.groupValues[1] }
+        // Zuerst die sehr menschliche KI-Stimme versuchen, sonst die Stimme des Tablets
+        if (!tabletOnly && ai.usable) {
+            val audio = ai.synth(spoken)
+            if (my != gen) return
+            if (audio != null) { play(audio.first, audio.second, my); return }
+        }
         // In Sätze teilen: jeder Satz bekommt seine eigene Satzmelodie, dazwischen eine kurze Atempause
-        val sentences = Regex("(?<=[.!?…])\\s+").split(clean).filter { it.isNotBlank() }
+        val sentences = Regex("(?<=[.!?…])\\s+").split(spoken).filter { it.isNotBlank() }
         for ((i, sentence) in sentences.withIndex()) {
             for ((j, chunk) in sentence.chunked(3500).withIndex()) {
                 val id = UUID.randomUUID().toString()
@@ -176,16 +205,53 @@ class Mouth(context: Context, private val store: Store) {
                     return
                 }
                 done.await()
-                if (stopped) { stopped = false; return }
+                if (my != gen) return
             }
             if (i < sentences.lastIndex) tts.playSilentUtterance(140, TextToSpeech.QUEUE_ADD, null)
         }
     }
 
-    @Volatile private var stopped = false
+    /** Spielt die Audiodaten der KI-Stimme ab (16 Bit, mono). */
+    private suspend fun play(pcm: ByteArray, rate: Int, my: Int) = withContext(Dispatchers.IO) {
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val t = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder()
+                    .setSampleRate(rate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(maxOf(min, 16_384) * 2)
+                .build()
+        } catch (e: Exception) { return@withContext }
+        track = t
+        try {
+            t.play()
+            var off = 0
+            while (off < pcm.size && my == gen) {
+                val n = t.write(pcm, off, minOf(8192, pcm.size - off), AudioTrack.WRITE_NON_BLOCKING)
+                if (n < 0) break
+                if (n == 0) delay(15) else off += n
+            }
+            val frames = off / 2
+            var waited = 0
+            while (my == gen && t.playbackHeadPosition < frames && waited < 120_000) { delay(30); waited += 30 }
+        } catch (_: Exception) {
+        } finally {
+            track = null
+            try { t.stop() } catch (_: Exception) {}
+            t.release()
+        }
+    }
+
+    @Volatile private var gen = 0
 
     fun stop() {
-        stopped = true
+        gen++
+        try { track?.pause(); track?.flush() } catch (_: Exception) {}
         tts.stop()
         val all = synchronized(pending) { pending.values.toList().also { pending.clear() } }
         all.forEach { it.complete(Unit) }
