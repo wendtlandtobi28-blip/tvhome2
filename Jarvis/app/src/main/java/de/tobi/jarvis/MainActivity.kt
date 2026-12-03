@@ -464,7 +464,11 @@ class MainActivity : ComponentActivity() {
                         store.geminiKey = gKey
                         testResult = "Teste die Verbindung zu Google …"
                         lifecycleScope.launch {
-                            testResult = withContext(Dispatchers.IO) { brain.test() }
+                            val t0 = System.currentTimeMillis()
+                            val brainResult = withContext(Dispatchers.IO) { brain.test() }
+                            val secs = (System.currentTimeMillis() - t0) / 100 / 10.0
+                            testResult = "$brainResult (Antwort nach $secs Sekunden)\n\nTeste die KI-Stimme …"
+                            testResult = "$brainResult (Antwort nach $secs Sekunden)\n\n" + mouth.ai.test()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Pink.copy(alpha = 0.2f), contentColor = PinkSoft)

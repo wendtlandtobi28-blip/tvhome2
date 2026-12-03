@@ -46,8 +46,11 @@ class AiVoice(context: Context, private val store: Store) {
             System.currentTimeMillis() > store.modelBlockedUntil("tts")
 
     /** Liefert (Audiodaten, Abtastrate) oder null. */
-    suspend fun synth(text: String): Pair<ByteArray, Int>? = withContext(Dispatchers.IO) {
-        if (!usable) return@withContext null
+    suspend fun synth(text: String, force: Boolean = false): Pair<ByteArray, Int>? = withContext(Dispatchers.IO) {
+        if (!force && !usable) return@withContext null
+        if (force && store.geminiKey.isBlank()) { problem = "Kein Gemini-Schlüssel eingetragen."; return@withContext null }
+        // Lange Antworten brauchen bei der KI-Stimme zu lange; die liest die Tablet-Stimme sofort vor
+        if (!force && text.length > 350) return@withContext null
         val voice = store.aiVoiceName.ifBlank { VOICES.first().name }
         val key = sha1("$voice|$text")
         cacheDir.listFiles()?.firstOrNull { it.name.startsWith("$key-") }?.let { f ->
@@ -55,7 +58,8 @@ class AiVoice(context: Context, private val store: Store) {
             f.setLastModified(System.currentTimeMillis())
             return@withContext f.readBytes() to rate
         }
-        val deadline = System.currentTimeMillis() + 12_000
+        // Kurze Wartezeit: lieber schnell mit der Tablet-Stimme antworten als lange warten
+        val deadline = System.currentTimeMillis() + if (force) 15_000 else 6_000
         for (model in models(deadline)) {
             val body = JSONObject()
                 .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(
@@ -68,6 +72,7 @@ class AiVoice(context: Context, private val store: Store) {
                 request("models/$model:generateContent", body.toString(), deadline)
             } catch (e: Exception) {
                 problem = "Die KI-Stimme hat zu lange gebraucht, deshalb spricht gerade die Tablet-Stimme."
+                pause(15)
                 return@withContext null
             }
             when {
@@ -96,10 +101,31 @@ class AiVoice(context: Context, private val store: Store) {
                     return@withContext null
                 }
                 code == 404 -> { store.ttsModel = ""; continue }
-                else -> { problem = "Die KI-Stimme hat gerade nicht geklappt (Fehler $code)."; continue }
+                else -> {
+                    val why = try { JSONObject(resp).getJSONObject("error").optString("message") } catch (e: Exception) { "" }
+                    problem = "Die KI-Stimme hat nicht geklappt (Fehler $code${if (why.isNotBlank()) ": " + why.take(140) else ""})."
+                    pause(if (code == 400 || code == 403) 24 * 60 else 30)
+                    return@withContext null
+                }
             }
         }
         null
+    }
+
+    /** KI-Stimme eine Weile auslassen, damit Lucia nicht bei jeder Antwort erneut wartet. */
+    private fun pause(minutes: Int) =
+        store.blockModel("tts", System.currentTimeMillis() + minutes * 60_000L)
+
+    /** Für den Test-Knopf: probiert die KI-Stimme einmal aus und sagt, ob sie geht. */
+    suspend fun test(): String {
+        if (!store.aiVoiceOn) return "KI-Stimme ist ausgeschaltet (Tablet-Stimme aktiv)."
+        val start = System.currentTimeMillis()
+        val ok = synth("Test ${System.currentTimeMillis()}", force = true) != null
+        val secs = (System.currentTimeMillis() - start) / 100 / 10.0
+        return if (ok) {
+            store.blockModel("tts", 0L)
+            "✓ KI-Stimme funktioniert (${secs} Sekunden)."
+        } else "✗ KI-Stimme: " + problem.ifBlank { "keine Antwort von Google." } + " Lucia spricht dann mit der Tablet-Stimme."
     }
 
     private var cachedModels: List<String>? = null
