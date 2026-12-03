@@ -77,7 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val GREETING = "Hier ist Lucia. Wie kann ich Ihnen heute weiterhelfen, Tobi?"
+private const val GREETING = "Morgen, hier ist Lucia. Wie kann ich Ihnen heute weiterhelfen, Tobi?"
 private val Muted = Color(0xFFB892AA)
 private val Fg = Color(0xFFF6E9F2)
 
@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.RECORD_AUDIO] == true) startLoop() else {
             mood = Mood.Sleeping
-            hint = "Ohne Mikrofon kann ich Sie nicht hören, Sir. Erlauben Sie es bitte in den App-Einstellungen."
+            hint = "Ohne Mikrofon kann ich Sie nicht hören, Tobi. Erlauben Sie es bitte in den App-Einstellungen."
         }
     }
 
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
                         silence = 0; failures = 0
                         heard = result.text
                         if (isGoodbye(result.text)) {
-                            speak("Sehr wohl, Sir. Tippen Sie einfach auf mich, wenn Sie mich wieder brauchen.")
+                            speak("Sehr wohl, Tobi. Tippen Sie einfach auf mich, wenn Sie mich wieder brauchen.")
                             sleep()
                             return@launch
                         }
@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
                     is Heard.Failed -> {
                         failures++
                         if (result.code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                            sleep("Ich darf das Mikrofon nicht benutzen, Sir. Bitte erlauben Sie es in den App-Einstellungen.")
+                            sleep("Ich darf das Mikrofon nicht benutzen, Tobi. Bitte erlauben Sie es in den App-Einstellungen.")
                             return@launch
                         }
                         if (result.code == SpeechRecognizer.ERROR_NETWORK || result.code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
@@ -279,10 +279,10 @@ class MainActivity : ComponentActivity() {
         reply = "…"
         hint = ""
         val history = conv.turns.toList()
-        // Dauert es länger, sagt Jarvis kurz Bescheid, damit man nicht im Ungewissen wartet
+        // Dauert es länger, sagt Lucia kurz Bescheid, damit man nicht im Ungewissen wartet
         val filler = lifecycleScope.launch {
             delay(4000)
-            if (mood == Mood.Thinking) mouth.say("Einen Moment, Sir.")
+            if (mood == Mood.Thinking) mouth.say("Einen Moment, Tobi.")
         }
         // Feste Obergrenze: nach spätestens 28 Sekunden gibt es immer eine Antwort,
         // auch wenn im Hintergrund noch etwas läuft (das Ergebnis wird dann verworfen)
@@ -293,7 +293,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val text = withTimeoutOrNull(28_000) { work.await() }
-            ?: "Verzeihung, Sir, das dauert mir zu lange. Fragen Sie mich bitte gleich noch einmal, gern auch etwas kürzer."
+            ?: "Verzeihung, Tobi, das dauert mir zu lange. Fragen Sie mich bitte gleich noch einmal, gern auch etwas kürzer."
         filler.cancel()
         hint = ""
         val now = System.currentTimeMillis()
@@ -322,7 +322,7 @@ class MainActivity : ComponentActivity() {
             Mood.Sleeping, Mood.Idle -> if (loop?.isActive != true) {
                 if (!greeted) begin() else {
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                        startLoop("Ja, Sir?") else begin()
+                        startLoop("Ja, Tobi?") else begin()
                 }
             }
             else -> {}
@@ -604,7 +604,7 @@ class MainActivity : ComponentActivity() {
                     val mine = t.role == "user"
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                         Text(
-                            (if (mine) "Sie" else "Jarvis") + " · " + tf.format(Date(t.time)),
+                            (if (mine) "Sie" else "Lucia") + " · " + tf.format(Date(t.time)),
                             color = Muted, fontSize = 12.sp
                         )
                         Text(
@@ -625,7 +625,7 @@ class MainActivity : ComponentActivity() {
         var chosen by remember { mutableStateOf(store.voice) }
         var rate by remember { mutableFloatStateOf(store.speechRate) }
         LaunchedEffect(Unit) { options = mouth.options() }
-        val sample = "Guten Tag, Sir. So klinge ich mit dieser Stimme. Wie kann ich Ihnen heute weiterhelfen?"
+        val sample = "Guten Tag, Tobi. So klinge ich mit dieser Stimme. Wie kann ich Ihnen heute weiterhelfen?"
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Stimme", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Text(
@@ -674,7 +674,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Updates", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Installiert: Version ${updater.installedName}. Jarvis sucht bei jedem Start automatisch nach einer neuen Version.",
+                "Installiert: Version ${updater.installedName}. Lucia sucht bei jedem Start automatisch nach einer neuen Version.",
                 color = Muted, fontSize = 14.sp
             )
             Button(
@@ -694,7 +694,7 @@ class MainActivity : ComponentActivity() {
             title = { Text("Neue Version ${info.versionName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Sir, es gibt eine neue Version von Jarvis. Ihre Gespräche und Einstellungen bleiben erhalten.")
+                    Text("Tobi, es gibt eine neue Version von Lucia. Ihre Gespräche und Einstellungen bleiben erhalten.")
                     if (progress != null) {
                         LinearProgressIndicator(progress = { progress }, color = Pink, modifier = Modifier.fillMaxWidth())
                         Text("Wird heruntergeladen … ${(progress * 100).toInt()} %", color = Muted, fontSize = 13.sp)
@@ -717,7 +717,7 @@ class MainActivity : ComponentActivity() {
             val result = withContext(Dispatchers.IO) { runCatching { updater.check() } }
             result.onSuccess { info ->
                 if (info != null) { updateNote = ""; update = info }
-                else if (!silent) updateNote = "Jarvis ist auf dem neuesten Stand."
+                else if (!silent) updateNote = "Lucia ist auf dem neuesten Stand."
             }.onFailure {
                 if (!silent) updateNote = "Update-Suche fehlgeschlagen: ${it.message ?: "keine Verbindung"}"
             }
@@ -728,7 +728,7 @@ class MainActivity : ComponentActivity() {
         if (!updater.mayInstall()) {
             // Android verlangt einmalig die Freigabe "Apps aus dieser Quelle installieren"
             installAfterPermission = true
-            updateNote = "Bitte erlauben Sie Jarvis im nächsten Fenster, Updates zu installieren, und kommen Sie dann zurück."
+            updateNote = "Bitte erlauben Sie Lucia im nächsten Fenster, Updates zu installieren, und kommen Sie dann zurück."
             updater.openInstallPermission()
             return
         }

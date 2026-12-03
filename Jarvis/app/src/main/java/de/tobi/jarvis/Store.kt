@@ -70,7 +70,7 @@ class Store(context: Context) {
         get() = prefs.getString("home_city", "") ?: ""
         set(v) = prefs.edit().putString("home_city", v.trim()).apply()
 
-    /** Hat Jarvis überhaupt einen Schlüssel, mit dem er denken kann? */
+    /** Hat Lucia überhaupt einen Schlüssel, mit dem er denken kann? */
     val hasAnyKey: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank()
 
     /** Name der gewählten Stimme; leer = automatisch die natürlichste. */
@@ -174,7 +174,7 @@ class Store(context: Context) {
         tmp.renameTo(notesFile)
     }
 
-    /** Einfache Stichwortsuche in früheren Gesprächen, für Jarvis' "lokale" Suche. */
+    /** Einfache Stichwortsuche in früheren Gesprächen, für Lucias "lokale" Suche. */
     fun search(query: String, excludeId: Long): String {
         val words = query.lowercase().split(Regex("\\W+")).filter { it.length > 2 }
         if (words.isEmpty()) return "Keine Suchbegriffe."
@@ -187,7 +187,7 @@ class Store(context: Context) {
                 val score = words.count { low.contains(it) }
                 if (score > 0) {
                     val ctx = c.turns.subList(maxOf(0, i - 1), minOf(c.turns.size, i + 2))
-                        .joinToString("\n") { (if (it.role == "user") "Nutzer: " else "Jarvis: ") + it.text.take(400) }
+                        .joinToString("\n") { (if (it.role == "user") "Nutzer: " else "Lucia: ") + it.text.take(400) }
                     hits.add(score to "[${df.format(java.util.Date(t.time))}]\n$ctx")
                 }
             }

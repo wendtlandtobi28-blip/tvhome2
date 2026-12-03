@@ -14,7 +14,7 @@ import java.net.URL
 data class UpdateInfo(val versionCode: Int, val versionName: String, val apkUrl: String)
 
 /**
- * Prüft bei GitHub, ob es eine neuere Jarvis-Version gibt, lädt sie herunter und
+ * Prüft bei GitHub, ob es eine neuere Lucia-Version gibt, lädt sie herunter und
  * öffnet den Android-Installer. Die Netzwerk-Aufrufe blockieren: nur im Hintergrund aufrufen.
  */
 class Updater(private val context: Context) {

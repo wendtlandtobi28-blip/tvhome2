@@ -34,7 +34,7 @@ class BadKey : Exception()
 class FreeLimitReached : Exception()
 
 /**
- * Das Gehirn von Jarvis. Standard ist Google Gemini im kostenlosen Tarif.
+ * Das Gehirn von Lucia. Standard ist Google Gemini im kostenlosen Tarif.
  * Ist dort das Tageslimit erreicht und ein Claude-Schlüssel hinterlegt, springt Claude Haiku ein
  * (das günstigste Claude-Modell). Läuft blockierend: nur aus einem Hintergrund-Thread aufrufen.
  */
@@ -56,7 +56,7 @@ class Brain(private val store: Store, private val tools: Tools) {
     }
 
     fun ask(history: List<Turn>, question: String, conversationId: Long): String {
-        if (!store.hasAnyKey) return "Sir, mir fehlt noch ein Schlüssel. Bitte tragen Sie ihn in den Einstellungen ein."
+        if (!store.hasAnyKey) return "Tobi, mir fehlt noch ein Schlüssel. Bitte tragen Sie ihn in den Einstellungen ein."
         // Kostenlos geht vor: Ist ein Gemini-Schlüssel da, wird immer zuerst Gemini benutzt
         if (store.geminiKey.isBlank()) return claude.ask(history, question, conversationId) ?: CLAUDE_NO_CREDIT
         return try {
@@ -64,12 +64,12 @@ class Brain(private val store: Store, private val tools: Tools) {
         } catch (e: FreeLimitReached) {
             // Claude nur als stille Reserve: hat das Claude-Konto kein Guthaben, wird nicht ständig ans Aufladen erinnert
             (if (store.apiKey.isNotBlank()) claude.ask(history, question, conversationId, quietAboutCredit = true) else null)
-                ?: "Sir, das kostenlose Kontingent bei Google ist gerade erschöpft. In ein paar Minuten, spätestens morgen, bin ich wieder ganz für Sie da."
+                ?: "Tobi, das kostenlose Kontingent bei Google ist gerade erschöpft. In ein paar Minuten, spätestens morgen, bin ich wieder ganz für Sie da."
         }
     }
 
     companion object {
-        const val CLAUDE_NO_CREDIT = "Sir, Ihr Claude-Guthaben ist aufgebraucht. Tragen Sie in den Einstellungen einen kostenlosen Gemini-Schlüssel ein, dann brauchen Sie kein Guthaben."
+        const val CLAUDE_NO_CREDIT = "Tobi, Ihr Claude-Guthaben ist aufgebraucht. Tragen Sie in den Einstellungen einen kostenlosen Gemini-Schlüssel ein, dann brauchen Sie kein Guthaben."
     }
 }
 
@@ -78,8 +78,8 @@ fun systemPrompt(store: Store): String {
     val now = SimpleDateFormat("EEEE, d. MMMM yyyy, HH:mm 'Uhr'", Locale.GERMANY).format(Date())
     val home = store.homeCity.ifBlank { "unbekannt" }
     return """
-        Du bist Jarvis, der persönliche KI-Butler deines Nutzers – höflich, souverän, mit einem Hauch trockenem britischem Humor.
-        Sprich den Nutzer immer mit "Sir" an und siez ihn. Antworte immer auf Deutsch.
+        Du bist Lucia, die persönliche KI-Assistentin von Tobi – herzlich, souverän, mit einem Hauch Humor. Du bist weiblich und sprichst von dir in der weiblichen Form.
+        Der Nutzer heißt Tobi. Sprich ihn mit "Tobi" an und siez ihn. Nenne ihn niemals "Sir". Du heißt Lucia, nicht Jarvis. Antworte immer auf Deutsch.
         Deine Antworten werden laut vorgelesen: Sprich natürlich und knapp, meist ein bis drei Sätze.
         Verwende kein Markdown, keine Aufzählungszeichen, keine Tabellen, keine Links und keine Emojis.
         Schreibe Zahlen und Einheiten so, wie man sie spricht (zum Beispiel "zwölf Grad" statt "12°C").
@@ -90,7 +90,7 @@ fun systemPrompt(store: Store): String {
         Wenn der Nutzer sich auf frühere Gespräche bezieht ("weißt du noch", "was hatte ich dich gefragt"), nutze search_conversations.
         Du hast Zugriff auf den Kalender des Tablets (auch den Google-Kalender): Termine lesen, eintragen und löschen.
         Du kannst Wecker und Timer in der Uhr-App stellen und eigene Notizen speichern, vorlesen und löschen.
-        Bestätige nach einer Aktion kurz, was du getan hast (zum Beispiel "Erledigt, Sir, Zahnarzt am Dienstag um zehn Uhr ist eingetragen.").
+        Bestätige nach einer Aktion kurz, was du getan hast (zum Beispiel "Erledigt, Tobi, Zahnarzt am Dienstag um zehn Uhr ist eingetragen.").
         Löschen nur nach ausdrücklicher Bestätigung des Nutzers.
         Auf Gmail, Google Notizen (Keep) oder Google Drive hast du keinen Zugriff; sag das ehrlich, wenn danach gefragt wird.
         Wenn du etwas nicht weißt, sag es ehrlich.
@@ -143,7 +143,7 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
                 if (round == 2) body.put("toolConfig", JSONObject().put("functionCallingConfig", JSONObject().put("mode", "NONE")))
                 val res = generate(body)
                 val candidate = res.optJSONArray("candidates")?.optJSONObject(0)
-                    ?: return "Verzeihung, Sir, darauf darf ich leider nicht antworten."
+                    ?: return "Verzeihung, Tobi, darauf darf ich leider nicht antworten."
                 val content = candidate.optJSONObject("content") ?: JSONObject().put("role", "model").put("parts", JSONArray())
                 val parts = content.optJSONArray("parts") ?: JSONArray()
                 val calls = (0 until parts.length()).mapNotNull { parts.getJSONObject(it).optJSONObject("functionCall") }
@@ -153,7 +153,7 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
                         .filter { !it.optBoolean("thought") }
                         .joinToString(" ") { it.optString("text") }
                         .trim()
-                    return text.ifBlank { "Verzeihung, Sir, darauf habe ich gerade keine Antwort." }
+                    return text.ifBlank { "Verzeihung, Tobi, darauf habe ich gerade keine Antwort." }
                 }
                 // Antwort des Modells unverändert zurückgeben (enthält ggf. Signaturen, die Gemini braucht)
                 if (!content.has("role")) content.put("role", "model")
@@ -173,19 +173,19 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
                 }
                 contents.put(JSONObject().put("role", "user").put("parts", responses))
             }
-            "Verzeihung, Sir, das hat zu lange gedauert. Fragen Sie mich bitte noch einmal."
+            "Verzeihung, Tobi, das hat zu lange gedauert. Fragen Sie mich bitte noch einmal."
         } catch (e: FreeLimitReached) {
             throw e
         } catch (e: TooSlow) {
-            "Verzeihung, Sir, Google antwortet gerade sehr langsam. Fragen Sie mich bitte gleich noch einmal."
+            "Verzeihung, Tobi, Google antwortet gerade sehr langsam. Fragen Sie mich bitte gleich noch einmal."
         } catch (e: java.net.SocketTimeoutException) {
-            "Verzeihung, Sir, Google antwortet gerade sehr langsam. Fragen Sie mich bitte gleich noch einmal."
+            "Verzeihung, Tobi, Google antwortet gerade sehr langsam. Fragen Sie mich bitte gleich noch einmal."
         } catch (e: BadKey) {
-            "Sir, Google akzeptiert den Gemini-Schlüssel nicht. Bitte tippen Sie oben auf Einstellungen und fügen Sie nur den Schlüssel ein, der mit A I z a beginnt."
+            "Tobi, Google akzeptiert den Gemini-Schlüssel nicht. Bitte tippen Sie oben auf Einstellungen und fügen Sie nur den Schlüssel ein, der mit A I z a beginnt."
         } catch (e: java.io.IOException) {
-            "Sir, ich erreiche das Internet gerade nicht. Bitte prüfen Sie die WLAN-Verbindung."
+            "Tobi, ich erreiche das Internet gerade nicht. Bitte prüfen Sie die WLAN-Verbindung."
         } catch (e: Exception) {
-            "Verzeihung, Sir, da ist etwas schiefgelaufen: ${e.message?.take(160)}"
+            "Verzeihung, Tobi, da ist etwas schiefgelaufen: ${e.message?.take(160)}"
         }
     }
 
@@ -435,7 +435,7 @@ class ClaudeBrain(private val store: Store, private val tools: Tools) {
 
                 val response = client().messages().create(params)
                 when (response.stopReason().orElse(null)) {
-                    StopReason.REFUSAL -> return "Verzeihung, Sir, dabei kann ich Ihnen leider nicht helfen."
+                    StopReason.REFUSAL -> return "Verzeihung, Tobi, dabei kann ich Ihnen leider nicht helfen."
                     StopReason.TOOL_USE -> {
                         messages.add(response.toParam())
                         val results = response.content().mapNotNull { block ->
@@ -454,27 +454,27 @@ class ClaudeBrain(private val store: Store, private val tools: Tools) {
                     StopReason.PAUSE_TURN -> messages.add(response.toParam())
                     else -> {
                         val text = response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString(" ").trim()
-                        return text.ifBlank { "Verzeihung, Sir, darauf habe ich gerade keine Antwort." }
+                        return text.ifBlank { "Verzeihung, Tobi, darauf habe ich gerade keine Antwort." }
                     }
                 }
             }
-            "Verzeihung, Sir, das hat zu lange gedauert. Fragen Sie mich bitte noch einmal."
+            "Verzeihung, Tobi, das hat zu lange gedauert. Fragen Sie mich bitte noch einmal."
         } catch (e: UnauthorizedException) {
-            if (quietAboutCredit) null else "Sir, der Claude-Schlüssel wird nicht akzeptiert. Bitte prüfen Sie ihn in den Einstellungen."
+            if (quietAboutCredit) null else "Tobi, der Claude-Schlüssel wird nicht akzeptiert. Bitte prüfen Sie ihn in den Einstellungen."
         } catch (e: PermissionDeniedException) {
             if (quietAboutCredit) null else Brain.CLAUDE_NO_CREDIT
         } catch (e: RateLimitException) {
-            "Einen kleinen Moment, Sir, ich bekomme gerade zu viele Anfragen."
+            "Einen kleinen Moment, Tobi, ich bekomme gerade zu viele Anfragen."
         } catch (e: OverloadedException) {
-            "Die Server sind gerade überlastet, Sir. Versuchen Sie es bitte gleich noch einmal."
+            "Die Server sind gerade überlastet, Tobi. Versuchen Sie es bitte gleich noch einmal."
         } catch (e: AnthropicIoException) {
-            "Sir, ich erreiche das Internet gerade nicht. Bitte prüfen Sie die WLAN-Verbindung."
+            "Tobi, ich erreiche das Internet gerade nicht. Bitte prüfen Sie die WLAN-Verbindung."
         } catch (e: Exception) {
             val msg = e.message.orEmpty()
             if (msg.contains("credit", true) || msg.contains("balance", true) || msg.contains("billing", true))
                 (if (quietAboutCredit) null else Brain.CLAUDE_NO_CREDIT)
             else if (quietAboutCredit) null
-            else "Verzeihung, Sir, da ist etwas schiefgelaufen: ${msg.take(160)}"
+            else "Verzeihung, Tobi, da ist etwas schiefgelaufen: ${msg.take(160)}"
         }
     }
 }

@@ -26,12 +26,12 @@ import java.util.TimeZone
 class ToolSpec(val name: String, val description: String, val props: Map<String, Map<String, Any>>, val required: List<String>)
 
 /**
- * Werkzeuge, die Jarvis auf dem Tablet benutzen darf: Kalender (der Google-Kalender, der auf dem
+ * Werkzeuge, die Lucia auf dem Tablet benutzen darf: Kalender (der Google-Kalender, der auf dem
  * Tablet eingerichtet ist), Wecker und Timer der Uhr-App, eigene Notizen und frühere Gespräche.
  */
 class Tools(private val context: Context, private val store: Store) {
 
-    /** Zeigt auf dem Bildschirm, was Jarvis gerade tut. */
+    /** Zeigt auf dem Bildschirm, was Lucia gerade tut. */
     @Volatile var onStatus: ((String) -> Unit)? = null
 
     fun status(text: String) { onStatus?.invoke(text) }
@@ -46,10 +46,10 @@ class Tools(private val context: Context, private val store: Store) {
         val q = question.lowercase(Locale.GERMANY)
         val now = LocalDateTime.now()
         if (Regex("wie (spät|viel uhr)|welche uhrzeit|wieviel uhr").containsMatchIn(q)) {
-            return "Es ist ${now.hour} Uhr ${now.minute.toString().padStart(2, '0')}, Sir."
+            return "Es ist ${now.hour} Uhr ${now.minute.toString().padStart(2, '0')}, Tobi."
         }
         if (Regex("welche[rns]? (tag|datum)|den wievielten|welches datum").containsMatchIn(q) && !q.contains("wetter")) {
-            return "Heute ist " + DateTimeFormatter.ofPattern("EEEE, der d. MMMM yyyy", Locale.GERMANY).format(now) + ", Sir."
+            return "Heute ist " + DateTimeFormatter.ofPattern("EEEE, der d. MMMM yyyy", Locale.GERMANY).format(now) + ", Tobi."
         }
         val weatherWords = listOf("wetter", "regnet", "regen", "schnee", "schneit", "temperatur", "wie warm", "wie kalt", "grad draußen", "sonne scheint", "regenschirm")
         if (weatherWords.any { q.contains(it) } && !Regex("gestern|letzte woche|klimawandel|warum").containsMatchIn(q)) {
@@ -81,7 +81,7 @@ class Tools(private val context: Context, private val store: Store) {
         val place = geo.optJSONArray("results")?.optJSONObject(0)
             ?: JSONObject(getJson("https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name=" + enc(city)))
                 .optJSONArray("results")?.optJSONObject(0)
-            ?: return "Verzeihung, Sir, den Ort $city finde ich leider nicht."
+            ?: return "Verzeihung, Tobi, den Ort $city finde ich leider nicht."
         val w = JSONObject(
             getJson(
                 "https://api.open-meteo.com/v1/forecast?latitude=${place.getDouble("latitude")}&longitude=${place.getDouble("longitude")}" +
@@ -95,7 +95,7 @@ class Tools(private val context: Context, private val store: Store) {
         fun day(i: Int) = "${code(d.getJSONArray("weather_code").getInt(i))}, zwischen ${spokenTemp(d.getJSONArray("temperature_2m_min").getDouble(i))} " +
             "und ${spokenTemp(d.getJSONArray("temperature_2m_max").getDouble(i))}, " +
             "Regenwahrscheinlichkeit ${d.getJSONArray("precipitation_probability_max").optInt(i)} Prozent"
-        if (focusTomorrow) return "Morgen in $name, Sir: ${day(1)}."
+        if (focusTomorrow) return "Morgen in $name, Tobi: ${day(1)}."
         val cur = w.getJSONObject("current")
         val wind = Math.round(cur.getDouble("wind_speed_10m")).toInt()
         val windText = if (wind >= 30) " Es ist ziemlich windig, $wind Kilometer pro Stunde." else ""
@@ -244,7 +244,7 @@ class Tools(private val context: Context, private val store: Store) {
             else -> "Unbekanntes Werkzeug."
         }
     } catch (e: SecurityException) {
-        "Keine Berechtigung. Der Nutzer muss Jarvis in den Android-Einstellungen den Zugriff erlauben."
+        "Keine Berechtigung. Der Nutzer muss Lucia in den Android-Einstellungen den Zugriff erlauben."
     } catch (e: Exception) {
         "Fehler: ${e.message}"
     }
@@ -255,7 +255,7 @@ class Tools(private val context: Context, private val store: Store) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 5_000
         c.readTimeout = 8_000
-        c.setRequestProperty("User-Agent", "JarvisTabletApp/1.0")
+        c.setRequestProperty("User-Agent", "LuciaTabletApp/1.0")
         try {
             if (c.responseCode != 200) error("Dienst antwortet mit ${c.responseCode}")
             return c.inputStream.use { it.readBytes().decodeToString() }
@@ -336,7 +336,7 @@ class Tools(private val context: Context, private val store: Store) {
     ) == PackageManager.PERMISSION_GRANTED
 
     private fun listEvents(from: String, to: String): String {
-        if (!hasCalendar(false)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Jarvis erlauben."
+        if (!hasCalendar(false)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Lucia erlauben."
         val zone = ZoneId.systemDefault()
         val start = LocalDate.parse(from).atStartOfDay(zone).toInstant().toEpochMilli()
         val end = LocalDate.parse(to).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -385,7 +385,7 @@ class Tools(private val context: Context, private val store: Store) {
     }
 
     private fun addEvent(input: Map<*, *>): String {
-        if (!hasCalendar(true)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Jarvis erlauben."
+        if (!hasCalendar(true)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Lucia erlauben."
         val calId = primaryCalendarId() ?: return "Auf dem Tablet ist kein beschreibbarer Kalender eingerichtet."
         val zone = ZoneId.systemDefault()
         val allDay = input["all_day"] == true
