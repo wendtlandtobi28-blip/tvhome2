@@ -26,12 +26,12 @@ import java.util.TimeZone
 class ToolSpec(val name: String, val description: String, val props: Map<String, Map<String, Any>>, val required: List<String>)
 
 /**
- * Werkzeuge, die Lucia auf dem Tablet benutzen darf: Kalender (der Google-Kalender, der auf dem
+ * Werkzeuge, die Anna auf dem Tablet benutzen darf: Kalender (der Google-Kalender, der auf dem
  * Tablet eingerichtet ist), Wecker und Timer der Uhr-App, eigene Notizen und frühere Gespräche.
  */
 class Tools(private val context: Context, private val store: Store) {
 
-    /** Zeigt auf dem Bildschirm, was Lucia gerade tut. */
+    /** Zeigt auf dem Bildschirm, was Anna gerade tut. */
     @Volatile var onStatus: ((String) -> Unit)? = null
 
     fun status(text: String) { onStatus?.invoke(text) }
@@ -244,7 +244,7 @@ class Tools(private val context: Context, private val store: Store) {
             else -> "Unbekanntes Werkzeug."
         }
     } catch (e: SecurityException) {
-        "Keine Berechtigung. Der Nutzer muss Lucia in den Android-Einstellungen den Zugriff erlauben."
+        "Keine Berechtigung. Der Nutzer muss Anna in den Android-Einstellungen den Zugriff erlauben."
     } catch (e: Exception) {
         "Fehler: ${e.message}"
     }
@@ -255,7 +255,7 @@ class Tools(private val context: Context, private val store: Store) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 5_000
         c.readTimeout = 8_000
-        c.setRequestProperty("User-Agent", "LuciaTabletApp/1.0")
+        c.setRequestProperty("User-Agent", "AnnaTabletApp/1.0")
         try {
             if (c.responseCode != 200) error("Dienst antwortet mit ${c.responseCode}")
             return c.inputStream.use { it.readBytes().decodeToString() }
@@ -336,7 +336,7 @@ class Tools(private val context: Context, private val store: Store) {
     ) == PackageManager.PERMISSION_GRANTED
 
     private fun listEvents(from: String, to: String): String {
-        if (!hasCalendar(false)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Lucia erlauben."
+        if (!hasCalendar(false)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Anna erlauben."
         val zone = ZoneId.systemDefault()
         val start = LocalDate.parse(from).atStartOfDay(zone).toInstant().toEpochMilli()
         val end = LocalDate.parse(to).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -385,7 +385,7 @@ class Tools(private val context: Context, private val store: Store) {
     }
 
     private fun addEvent(input: Map<*, *>): String {
-        if (!hasCalendar(true)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Lucia erlauben."
+        if (!hasCalendar(true)) return "Keine Berechtigung für den Kalender. Der Nutzer muss den Kalenderzugriff für Anna erlauben."
         val calId = primaryCalendarId() ?: return "Auf dem Tablet ist kein beschreibbarer Kalender eingerichtet."
         val zone = ZoneId.systemDefault()
         val allDay = input["all_day"] == true

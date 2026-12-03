@@ -70,6 +70,12 @@ class Store(context: Context) {
     fun modelBlockedUntil(model: String): Long = prefs.getLong("block_$model", 0L)
     fun blockModel(model: String, until: Long) = prefs.edit().putLong("block_$model", until).apply()
 
+    /** Wie schnell ein Gemini-Modell zuletzt geantwortet hat (Millisekunden, Zeitpunkt). */
+    fun modelSpeed(model: String): Pair<Long, Long> =
+        prefs.getLong("speed_$model", 0L) to prefs.getLong("speed_at_$model", 0L)
+    fun setModelSpeed(model: String, ms: Long) =
+        prefs.edit().putLong("speed_$model", ms).putLong("speed_at_$model", System.currentTimeMillis()).apply()
+
     /** Welche Denk-Einstellung ein Gemini-Modell versteht ("level", "budget" oder "none"). */
     fun thinkingMode(model: String): String = prefs.getString("think_$model", "") ?: ""
     fun setThinkingMode(model: String, mode: String) = prefs.edit().putString("think_$model", mode).apply()
@@ -79,13 +85,13 @@ class Store(context: Context) {
         get() = prefs.getString("home_city", "") ?: ""
         set(v) = prefs.edit().putString("home_city", v.trim()).apply()
 
-    /** Hat Lucia überhaupt einen Schlüssel, mit dem er denken kann? */
+    /** Hat Anna überhaupt einen Schlüssel, mit dem er denken kann? */
     val hasAnyKey: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank()
 
     /** Name der gewählten Stimme; leer = automatisch die natürlichste. */
     var voice: String
         get() {
-            // Einmalig zurücksetzen, damit ab Lucia automatisch eine weibliche Stimme gewählt wird
+            // Einmalig zurücksetzen, damit automatisch eine weibliche Stimme gewählt wird
             if (!prefs.getBoolean("voice_reset_lucia", false)) {
                 prefs.edit().putString("voice", "").putBoolean("voice_reset_lucia", true).apply()
             }
@@ -107,11 +113,6 @@ class Store(context: Context) {
     var ttsModel: String
         get() = prefs.getString("tts_model", "") ?: ""
         set(v) = prefs.edit().putString("tts_model", v).apply()
-
-    /** Wie der Name "Lucia" ausgesprochen wird: "Lucia" (ganz normal, Standard), "Luzia" oder "Lutschia". */
-    var namePronunciation: String
-        get() = prefs.getString("name_say2", "Lucia") ?: "Lucia"
-        set(v) = prefs.edit().putString("name_say2", v).apply()
 
     var askedCalendar: Boolean
         get() = prefs.getBoolean("asked_calendar", false)
@@ -209,7 +210,7 @@ class Store(context: Context) {
         tmp.renameTo(notesFile)
     }
 
-    /** Einfache Stichwortsuche in früheren Gesprächen, für Lucias "lokale" Suche. */
+    /** Einfache Stichwortsuche in früheren Gesprächen, für Annas "lokale" Suche. */
     fun search(query: String, excludeId: Long): String {
         val words = query.lowercase().split(Regex("\\W+")).filter { it.length > 2 }
         if (words.isEmpty()) return "Keine Suchbegriffe."
@@ -222,7 +223,7 @@ class Store(context: Context) {
                 val score = words.count { low.contains(it) }
                 if (score > 0) {
                     val ctx = c.turns.subList(maxOf(0, i - 1), minOf(c.turns.size, i + 2))
-                        .joinToString("\n") { (if (it.role == "user") "Nutzer: " else "Lucia: ") + it.text.take(400) }
+                        .joinToString("\n") { (if (it.role == "user") "Nutzer: " else "Anna: ") + it.text.take(400) }
                     hits.add(score to "[${df.format(java.util.Date(t.time))}]\n$ctx")
                 }
             }

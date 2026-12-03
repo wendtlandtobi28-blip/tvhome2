@@ -77,7 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val GREETING = "Morgen, hier ist Lucia. Wie kann ich Ihnen heute weiterhelfen, Tobi?"
+private const val GREETING = "Morgen, hier ist Anna. Wie kann ich Ihnen heute weiterhelfen, Tobi?"
 private val Muted = Color(0xFFB892AA)
 private val Fg = Color(0xFFF6E9F2)
 
@@ -270,7 +270,7 @@ class MainActivity : ComponentActivity() {
 
     private fun isGoodbye(text: String): Boolean {
         val t = text.lowercase(Locale.GERMANY).trim()
-        val phrases = listOf("das wäre alles", "das ist alles", "danke jarvis das", "gute nacht", "schlaf jetzt", "ruhemodus", "sei still", "stopp jarvis", "tschüss")
+        val phrases = listOf("das wäre alles", "das ist alles", "danke anna das", "gute nacht", "schlaf jetzt", "ruhemodus", "sei still", "stopp anna", "tschüss")
         return phrases.any { t.contains(it) } || t == "stopp" || t == "danke das wars" || t == "danke, das war's"
     }
 
@@ -278,8 +278,9 @@ class MainActivity : ComponentActivity() {
         mood = Mood.Thinking
         reply = "…"
         hint = ""
+        val started = System.currentTimeMillis()
         val history = conv.turns.toList()
-        // Dauert es länger, sagt Lucia kurz Bescheid, damit man nicht im Ungewissen wartet
+        // Dauert es länger, sagt Anna kurz Bescheid, damit man nicht im Ungewissen wartet
         val filler = lifecycleScope.launch {
             delay(4000)
             if (mood == Mood.Thinking) mouth.say("Einen Moment, Tobi.")
@@ -301,13 +302,15 @@ class MainActivity : ComponentActivity() {
         conv.turns.add(Turn("assistant", text, now))
         saveConversation()
         reply = text
-        speak(text)
+        // Hat das Denken schon lange gedauert, sofort mit der Tablet-Stimme sprechen,
+        // damit Anna insgesamt innerhalb von etwa 30 Sekunden antwortet
+        speak(text, tabletOnly = System.currentTimeMillis() - started > 20_000)
     }
 
-    private suspend fun speak(text: String) {
+    private suspend fun speak(text: String, tabletOnly: Boolean = false) {
         mood = Mood.Speaking
         reply = text
-        mouth.say(text)
+        mouth.say(text, tabletOnly)
         mood = Mood.Idle
     }
 
@@ -608,7 +611,7 @@ class MainActivity : ComponentActivity() {
                     val mine = t.role == "user"
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                         Text(
-                            (if (mine) "Sie" else "Lucia") + " · " + tf.format(Date(t.time)),
+                            (if (mine) "Sie" else "Anna") + " · " + tf.format(Date(t.time)),
                             color = Muted, fontSize = 12.sp
                         )
                         Text(
@@ -629,17 +632,16 @@ class MainActivity : ComponentActivity() {
         var chosen by remember { mutableStateOf(store.voice) }
         var rate by remember { mutableFloatStateOf(store.speechRate) }
         LaunchedEffect(Unit) { options = mouth.options() }
-        val sample = "Guten Tag, Tobi, hier ist Lucia. So klinge ich mit dieser Stimme. Wie kann ich Ihnen heute weiterhelfen?"
+        val sample = "Guten Tag, Tobi, hier ist Anna. So klinge ich mit dieser Stimme. Wie kann ich Ihnen heute weiterhelfen?"
         var aiOn by remember { mutableStateOf(store.aiVoiceOn) }
         var aiName by remember { mutableStateOf(store.aiVoiceName) }
-        var say by remember { mutableStateOf(store.namePronunciation) }
         var aiNote by remember { mutableStateOf("") }
         fun probe() = lifecycleScope.launch { mouth.stop(); mouth.say(sample); aiNote = mouth.ai.problem }
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Stimme", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Die KI-Stimme von Google klingt wie ein echter Mensch und ist kostenlos (mit Tageslimit). " +
-                    "Ist das Limit erreicht oder kein Internet da, spricht Lucia automatisch mit der Tablet-Stimme weiter.",
+                    "Ist das Limit erreicht oder kein Internet da, spricht Anna automatisch mit der Tablet-Stimme weiter.",
                 color = Muted, fontSize = 14.sp
             )
             VoiceRow("KI-Stimme (sehr menschlich, empfohlen)", aiOn) {
@@ -658,10 +660,6 @@ class MainActivity : ComponentActivity() {
                 if (store.geminiKey.isBlank()) Text("Für die KI-Stimme wird der Gemini-Schlüssel gebraucht.", color = Muted, fontSize = 14.sp)
             }
             if (aiNote.isNotBlank()) Text(aiNote, color = PinkSoft, fontSize = 14.sp)
-            Text("Aussprache von „Lucia“", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            VoiceRow("Ganz normal „Lucia“ (empfohlen)", say == "Lucia") { say = "Lucia"; store.namePronunciation = "Lucia"; probe() }
-            VoiceRow("Wie „Luzia“", say == "Luzia") { say = "Luzia"; store.namePronunciation = "Luzia"; probe() }
-            VoiceRow("Italienisch „Lutschia“", say == "Lutschia") { say = "Lutschia"; store.namePronunciation = "Lutschia"; probe() }
             Text("Tablet-Stimme (Ersatz)", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Die Online-Stimmen klingen am natürlichsten. Fehlen Stimmen, installieren Sie in den Android-Einstellungen unter " +
@@ -709,7 +707,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Updates", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Installiert: Version ${updater.installedName}. Lucia sucht bei jedem Start automatisch nach einer neuen Version.",
+                "Installiert: Version ${updater.installedName}. Anna sucht bei jedem Start automatisch nach einer neuen Version.",
                 color = Muted, fontSize = 14.sp
             )
             Button(
@@ -729,7 +727,7 @@ class MainActivity : ComponentActivity() {
             title = { Text("Neue Version ${info.versionName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Tobi, es gibt eine neue Version von Lucia. Ihre Gespräche und Einstellungen bleiben erhalten.")
+                    Text("Tobi, es gibt eine neue Version von Anna. Ihre Gespräche und Einstellungen bleiben erhalten.")
                     if (progress != null) {
                         LinearProgressIndicator(progress = { progress }, color = Pink, modifier = Modifier.fillMaxWidth())
                         Text("Wird heruntergeladen … ${(progress * 100).toInt()} %", color = Muted, fontSize = 13.sp)
@@ -752,7 +750,7 @@ class MainActivity : ComponentActivity() {
             val result = withContext(Dispatchers.IO) { runCatching { updater.check() } }
             result.onSuccess { info ->
                 if (info != null) { updateNote = ""; update = info }
-                else if (!silent) updateNote = "Lucia ist auf dem neuesten Stand."
+                else if (!silent) updateNote = "Anna ist auf dem neuesten Stand."
             }.onFailure {
                 if (!silent) updateNote = "Update-Suche fehlgeschlagen: ${it.message ?: "keine Verbindung"}"
             }
@@ -763,7 +761,7 @@ class MainActivity : ComponentActivity() {
         if (!updater.mayInstall()) {
             // Android verlangt einmalig die Freigabe "Apps aus dieser Quelle installieren"
             installAfterPermission = true
-            updateNote = "Bitte erlauben Sie Lucia im nächsten Fenster, Updates zu installieren, und kommen Sie dann zurück."
+            updateNote = "Bitte erlauben Sie Anna im nächsten Fenster, Updates zu installieren, und kommen Sie dann zurück."
             updater.openInstallPermission()
             return
         }

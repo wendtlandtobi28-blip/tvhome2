@@ -37,7 +37,7 @@ class FreeLimitReached : Exception()
 class Overloaded : Exception()
 
 /**
- * Das Gehirn von Lucia. Standard ist Google Gemini im kostenlosen Tarif.
+ * Das Gehirn von Anna. Standard ist Google Gemini im kostenlosen Tarif.
  * Ist dort das Tageslimit erreicht und ein Claude-Schlüssel hinterlegt, springt Claude Haiku ein
  * (das günstigste Claude-Modell). Läuft blockierend: nur aus einem Hintergrund-Thread aufrufen.
  */
@@ -84,8 +84,8 @@ fun systemPrompt(store: Store): String {
     val now = SimpleDateFormat("EEEE, d. MMMM yyyy, HH:mm 'Uhr'", Locale.GERMANY).format(Date())
     val home = store.homeCity.ifBlank { "unbekannt" }
     return """
-        Du bist Lucia, die persönliche KI-Assistentin von Tobi – herzlich, souverän, mit einem Hauch Humor. Du bist weiblich und sprichst von dir in der weiblichen Form.
-        Der Nutzer heißt Tobi. Sprich ihn mit "Tobi" an und siez ihn. Nenne ihn niemals "Sir". Du heißt Lucia, nicht Jarvis. Antworte immer auf Deutsch.
+        Du bist Anna, die persönliche KI-Assistentin von Tobi – herzlich, souverän, mit einem Hauch Humor. Du bist weiblich und sprichst von dir in der weiblichen Form.
+        Der Nutzer heißt Tobi. Sprich ihn mit "Tobi" an und siez ihn. Nenne ihn niemals "Sir". Du heißt Anna (früher hießt du Jarvis bzw. Lucia, diese Namen gelten nicht mehr). Antworte immer auf Deutsch.
         Deine Antworten werden laut vorgelesen: Sprich natürlich und knapp, meist ein bis drei Sätze.
         Verwende kein Markdown, keine Aufzählungszeichen, keine Tabellen, keine Links und keine Emojis.
         Schreibe Zahlen und Einheiten so, wie man sie spricht (zum Beispiel "zwölf Grad" statt "12°C").
@@ -217,69 +217,153 @@ class GeminiBrain(private val store: Store, private val tools: Tools) {
         "Die Internetsuche ist gerade nicht verfügbar."
     }
 
+    /** Ergebnis eines einzelnen Versuchs bei einem Modell. */
+    private sealed class Attempt {
+        class Ok(val json: JSONObject) : Attempt()
+        /** kind: limit, overload, slow, gone, key, net, error */
+        class Fail(val kind: String, val msg: String) : Attempt()
+    }
+
+    /** Eigene Hintergrund-Threads für parallele Anfragen. */
+    private val pool = java.util.concurrent.Executors.newCachedThreadPool { r ->
+        Thread(r, "gemini").apply { isDaemon = true }
+    }
+
     /**
-     * Schickt die Anfrage; probiert bei Bedarf das nächste kostenlose Modell.
-     * Schaltet das lange Nachdenken der Modelle ab bzw. auf "niedrig", damit Antworten schnell kommen.
-     * Welche Einstellung ein Modell versteht, wird ausprobiert und gemerkt.
+     * Schickt die Anfrage schnell und ausfallsicher:
+     *  - Zuerst an das Modell, das zuletzt am schnellsten und zuverlässigsten war.
+     *  - Kommt nach [HEDGE_MS] noch keine Antwort, geht dieselbe Frage zusätzlich an ein zweites
+     *    kostenloses Modell. Die erste fertige Antwort gewinnt.
+     *  - Scheitert ein Modell (überlastet, Limit, Fehler), springt sofort das nächste ein.
+     *  - Alles innerhalb der festen Zeitgrenze [deadline].
+     * Das Nachdenken der Modelle wird abgeschaltet bzw. auf "niedrig" gestellt.
      */
     private fun generate(body: JSONObject): JSONObject {
         val now = System.currentTimeMillis()
         val all = candidates()
         val usable = all.filter { store.modelBlockedUntil(it) < now }.ifEmpty { all.take(2) }
-        var limitHit = false
-        var overloaded = false
-        var lastError = "kein Modell verfügbar"
-        for (model in usable) {
-            if (deadline - System.currentTimeMillis() < 2500) break
-            val remembered = store.thinkingMode(model)
-            val modes = if (remembered.isNotBlank()) listOf(remembered) else listOf("level", "budget", "none")
-            for (mode in modes) {
-                val (code, text) = post("models/$model:generateContent", withThinking(body, mode))
-                if (code == 400 && text.contains("thinking", true) && mode != "none") continue
-                when {
-                    code == 200 -> {
-                        if (store.geminiModel != model) store.geminiModel = model
-                        if (remembered != mode) store.setThinkingMode(model, mode)
-                        lastGood = model
-                        return JSONObject(text)
-                    }
-                    code == 429 -> {
-                        limitHit = true
-                        lastError = "Limit bei $model"
-                        // Jedes Modell hat sein eigenes Kontingent: sperren und das nächste probieren
-                        val msg = text.lowercase()
-                        val pause = when {
-                            // Modell gehört nicht zum Gratis-Tarif (Kontingent 0): drei Tage überspringen.
-                            // Achtung: Googles normale Limit-Meldung enthält immer "plan and billing details",
-                            // das allein heißt also NICHT, dass das Modell kostenpflichtig ist.
-                            Regex("limit:\\s*0\\b").containsMatchIn(msg) -> 3 * 24 * 3600_000L
-                            msg.contains("perday") -> 6 * 3600_000L
-                            else -> 60_000L
-                        }
-                        store.blockModel(model, System.currentTimeMillis() + pause)
-                        if (store.geminiModel == model) store.geminiModel = ""
-                    }
-                    code == 404 || (code == 400 && text.contains("not supported", true)) -> {
-                        lastError = "Modell $model nicht verfügbar"
-                        store.blockModel(model, System.currentTimeMillis() + 7 * 24 * 3600_000L)
-                    }
-                    code == 400 && text.contains("API key", true) -> throw BadKey()
-                    code == 401 || code == 403 -> throw BadKey()
-                    code >= 500 -> {
-                        // Google überlastet: dieses Modell kurz auslassen und sofort das nächste probieren
-                        overloaded = true
-                        lastError = "Google ist überlastet (Fehler $code bei $model)"
-                        store.blockModel(model, System.currentTimeMillis() + 2 * 60_000L)
-                        if (store.geminiModel == model) store.geminiModel = ""
-                    }
-                    else -> lastError = "Fehler $code bei $model: " + Regex("\"message\":\\s*\"([^\"]{0,140})").find(text)?.groupValues?.get(1).orEmpty()
+        val pinned = store.chosenModel.takeIf { it.isNotBlank() && it in usable }
+        val ordered = (listOfNotNull(pinned) + usable.filter { it != pinned }
+            .withIndex().sortedBy { (i, m) -> speedScore(m) + i * 50 }.map { it.value }).take(4)
+        val queue = ArrayDeque(ordered)
+        val done = java.util.concurrent.ExecutorCompletionService<Attempt>(pool)
+        var running = 0
+        fun launch() {
+            val model = queue.removeFirstOrNull() ?: return
+            if (deadline - System.currentTimeMillis() < 2500) return
+            done.submit(java.util.concurrent.Callable { attempt(model, body) })
+            running++
+        }
+        launch()
+        var hedgeAt = System.currentTimeMillis() + HEDGE_MS
+        val fails = mutableListOf<Attempt.Fail>()
+        while (running > 0) {
+            val t = System.currentTimeMillis()
+            val left = deadline - t
+            if (left <= 0) break
+            val canHedge = queue.isNotEmpty() && running < 2
+            val wait = if (canHedge) maxOf(0L, minOf(left, hedgeAt - t)) else left
+            val f = done.poll(wait, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (f == null) {
+                if (canHedge && System.currentTimeMillis() >= hedgeAt) {
+                    launch()
+                    hedgeAt = System.currentTimeMillis() + HEDGE_MS
                 }
-                break
+                continue
+            }
+            running--
+            when (val r = try { f.get() } catch (e: Exception) { Attempt.Fail("error", e.message ?: "") }) {
+                is Attempt.Ok -> return r.json
+                is Attempt.Fail -> {
+                    if (r.kind == "key") throw BadKey()
+                    fails += r
+                    launch() // sofort Ersatz schicken
+                }
             }
         }
-        if (overloaded) throw Overloaded()
-        if (limitHit) throw FreeLimitReached()
-        throw IllegalStateException(lastError)
+        if (fails.isEmpty() || System.currentTimeMillis() >= deadline) throw TooSlow()
+        if (fails.any { it.kind == "overload" }) throw Overloaded()
+        if (fails.any { it.kind == "limit" }) throw FreeLimitReached()
+        if (fails.all { it.kind == "slow" }) throw TooSlow()
+        if (fails.all { it.kind == "net" }) throw java.io.IOException(fails.last().msg)
+        throw IllegalStateException(fails.last().msg)
+    }
+
+    /** Ein Versuch bei genau einem Modell (läuft in einem Hintergrund-Thread). */
+    private fun attempt(model: String, body: JSONObject): Attempt {
+        val t0 = System.currentTimeMillis()
+        val remembered = store.thinkingMode(model)
+        val modes = if (remembered.isNotBlank()) listOf(remembered) else listOf("level", "budget", "none")
+        for (mode in modes) {
+            val (code, text) = try {
+                post("models/$model:generateContent", withThinking(body, mode))
+            } catch (e: TooSlow) {
+                recordSpeed(model, 20_000); return Attempt.Fail("slow", "zu langsam")
+            } catch (e: java.net.SocketTimeoutException) {
+                recordSpeed(model, 20_000); return Attempt.Fail("slow", "zu langsam")
+            } catch (e: java.io.IOException) {
+                return Attempt.Fail("net", e.message ?: "keine Verbindung")
+            }
+            if (code == 400 && text.contains("thinking", true) && mode != "none") continue
+            return when {
+                code == 200 -> {
+                    if (store.geminiModel != model) store.geminiModel = model
+                    if (remembered != mode) store.setThinkingMode(model, mode)
+                    lastGood = model
+                    recordSpeed(model, System.currentTimeMillis() - t0)
+                    try { Attempt.Ok(JSONObject(text)) } catch (e: Exception) { Attempt.Fail("error", "ungültige Antwort") }
+                }
+                code == 429 -> {
+                    val msg = text.lowercase()
+                    val pause = when {
+                        // Modell gehört nicht zum Gratis-Tarif (Kontingent 0): drei Tage überspringen.
+                        // Achtung: Googles normale Limit-Meldung enthält immer "plan and billing details",
+                        // das allein heißt also NICHT, dass das Modell kostenpflichtig ist.
+                        Regex("limit:\\s*0\\b").containsMatchIn(msg) -> 3 * 24 * 3600_000L
+                        msg.contains("perday") -> 6 * 3600_000L
+                        else -> 60_000L
+                    }
+                    store.blockModel(model, System.currentTimeMillis() + pause)
+                    if (store.geminiModel == model) store.geminiModel = ""
+                    Attempt.Fail("limit", "Limit bei $model")
+                }
+                code == 404 || (code == 400 && text.contains("not supported", true)) -> {
+                    store.blockModel(model, System.currentTimeMillis() + 7 * 24 * 3600_000L)
+                    Attempt.Fail("gone", "Modell $model nicht verfügbar")
+                }
+                code == 400 && text.contains("API key", true) -> Attempt.Fail("key", "Schlüssel abgelehnt")
+                code == 401 || code == 403 -> Attempt.Fail("key", "Schlüssel abgelehnt")
+                code >= 500 -> {
+                    // Google überlastet: dieses Modell kurz auslassen
+                    store.blockModel(model, System.currentTimeMillis() + 2 * 60_000L)
+                    if (store.geminiModel == model) store.geminiModel = ""
+                    recordSpeed(model, 20_000)
+                    Attempt.Fail("overload", "Google ist überlastet (Fehler $code bei $model)")
+                }
+                else -> Attempt.Fail("error", "Fehler $code bei $model: " +
+                    Regex("\"message\":\\s*\"([^\"]{0,140})").find(text)?.groupValues?.get(1).orEmpty())
+            }
+        }
+        return Attempt.Fail("error", "Denk-Einstellung wird von $model nicht unterstützt")
+    }
+
+    /**
+     * Merkt sich, wie schnell ein Modell zuletzt geantwortet hat (gleitender Durchschnitt).
+     * Ältere Erfahrungen (über 30 Minuten) verfallen, damit ein Modell nach einer Störung wieder eine Chance bekommt.
+     */
+    private fun recordSpeed(model: String, ms: Long) {
+        val old = speedScore(model)
+        store.setModelSpeed(model, (old * 0.6 + ms * 0.4).toLong())
+    }
+
+    private fun speedScore(model: String): Long {
+        val (ms, at) = store.modelSpeed(model)
+        return if (ms <= 0 || System.currentTimeMillis() - at > 30 * 60_000L) 4_000L else ms
+    }
+
+    companion object {
+        /** Nach so vielen Millisekunden ohne Antwort wird zusätzlich ein zweites Modell gefragt. */
+        const val HEDGE_MS = 5_000L
     }
 
     @Volatile private var lastGood = ""

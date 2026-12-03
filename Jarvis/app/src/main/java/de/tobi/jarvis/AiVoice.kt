@@ -17,7 +17,7 @@ data class AiVoiceOption(val name: String, val label: String)
 /**
  * Sehr menschlich klingende Sprachausgabe über die Google-Gemini-KI (kostenloser Tarif, mit Tageslimit).
  * Gibt rohe Audiodaten zurück; klappt es nicht (kein Schlüssel, Limit erreicht, kein Netz),
- * kommt null zurück und Lucia spricht mit der normalen Tablet-Stimme weiter.
+ * kommt null zurück und Anna spricht mit der normalen Tablet-Stimme weiter.
  * Häufige Sätze (Begrüßung usw.) werden zwischengespeichert und verbrauchen kein Kontingent.
  */
 class AiVoice(context: Context, private val store: Store) {
@@ -112,7 +112,7 @@ class AiVoice(context: Context, private val store: Store) {
         null
     }
 
-    /** KI-Stimme eine Weile auslassen, damit Lucia nicht bei jeder Antwort erneut wartet. */
+    /** KI-Stimme eine Weile auslassen, damit Anna nicht bei jeder Antwort erneut wartet. */
     private fun pause(minutes: Int) =
         store.blockModel("tts", System.currentTimeMillis() + minutes * 60_000L)
 
@@ -125,7 +125,7 @@ class AiVoice(context: Context, private val store: Store) {
         return if (ok) {
             store.blockModel("tts", 0L)
             "✓ KI-Stimme funktioniert (${secs} Sekunden)."
-        } else "✗ KI-Stimme: " + problem.ifBlank { "keine Antwort von Google." } + " Lucia spricht dann mit der Tablet-Stimme."
+        } else "✗ KI-Stimme: " + problem.ifBlank { "keine Antwort von Google." } + " Anna spricht dann mit der Tablet-Stimme."
     }
 
     private var cachedModels: List<String>? = null

@@ -184,8 +184,7 @@ class Mouth(context: Context, private val store: Store) {
             .replace(Regex("\\s+"), " ")
             .trim()
         if (clean.isEmpty()) return
-        // Den eigenen Namen richtig aussprechen
-        val spoken = clean.replace(Regex("\\bLucia(s?)\\b")) { store.namePronunciation + it.groupValues[1] }
+        val spoken = clean
         // Zuerst die sehr menschliche KI-Stimme versuchen, sonst die Stimme des Tablets
         if (!tabletOnly && ai.usable) {
             val audio = ai.synth(spoken)
